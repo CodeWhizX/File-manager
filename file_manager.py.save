@@ -1,0 +1,499 @@
+    "Documents": [
+        ".pdf", ".doc", ".docx", ".txt", ".xls",
+        ".xlsx", ".ppt", ".pptx", ".odt", ".csv"
+    ],
+    "Images": [
+        ".jpg", ".jpeg", ".png", ".gif",
+        ".svg", ".webp", ".bmp"
+    ],
+    "Videos": [
+        ".mp4", ".mkv", ".avi", ".mov", ".wmv"
+    ],
+    "Archives": [
+        ".zip", ".rar", ".7z", ".tar", ".gz"
+    ]
+}
+
+
+class FileManager:
+
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Python File Manager")
+        self.root.geometry("1050x650")
+        self.root.minsize(850, 500)
+
+        self.current_folder = None
+        self.create_widgets()
+
+    def create_widgets(self):
+
+        title = tk.Label(
+            self.root,
+            text="FILE MANAGER",
+            font=("Arial", 22, "bold")
+        )
+        title.pack(pady=12)
+
+        # Folder selection
+        top = tk.Frame(self.root)
+        top.pack(fill="x", padx=15, pady=5)
+
+        tk.Button(
+            top,
+            text="Open Folder",
+            command=self.open_folder
+        ).pack(side="left")
+
+        self.path_label = tk.Label(
+            top, text="No folder selected",
+            anchor="w"
+        )
+        self.path_label.pack(side="left", padx=12)
+
+        # Search
+        search_frame = tk.Frame(self.root)
+        search_frame.pack(fill="x", padx=15, pady=8)
+
+        tk.Label(search_frame, text="Search:").pack(side="left")
+
+        self.search_var = tk.StringVar()
+
+        search_entry = tk.Entry(
+            search_frame,
+            textvariable=self.search_var,
+            width=35
+        )
+        search_entry.pack(side="left", padx=8)
+
+        search_entry.bind(
+            "<KeyRelease>",
+            lambda event: self.refresh_files()
+        )
+
+        # Sorting
+        tk.Label(search_frame, text="Sort by:").pack(
+            side="left", padx=(15, 5)
+        )
+
+        self.sort_var = tk.StringVar(value="Name")
+
+        sort_box = ttk.Combobox(
+            search_frame,
+            textvariable=self.sort_var,
+            values=["Name", "Size", "Date", "Extension"],
+            state="readonly",
+            width=12
+        )
+        sort_box.pack(side="left")
+        sort_box.bind(
+            "<<ComboboxSelected>>",
+            lambda event: self.refresh_files()
+        )
+
+        # File table
+        columns = ("Name", "Extension", "Size", "Modified")
+
+        self.tree = ttk.Treeview(
+            self.root,
+            columns=columns,
+            show="headings",
+            selectmode="extended"
+        )
+
+        self.tree.heading("Name", text="Name")
+        self.tree.heading("Extension", text="Extension")
+        self.tree.heading("Size", text="Size (Bytes)")
+        self.tree.heading("Modified", text="Modified")
+
+        self.tree.column("Name", width=350)
+        self.tree.column("Extension", width=120)
+        self.tree.column("Size", width=140)
+        self.tree.column("Modified", width=200)
+
+        self.tree.pack(
+            fill="both", expand=True,
+            padx=15, pady=10
+        )
+
+        # Operations
+        buttons = tk.Frame(self.root)
+        buttons.pack(pady=10)
+
+        actions = [
+            ("Organize Files", self.organize_files),
+            ("Create Folder", self.create_folder),
+            ("Rename", self.rename_file),
+            ("Copy", self.copy_files),
+            ("Move", self.move_files),
+            ("Delete", self.delete_files),
+            ("Refresh", self.refresh_files)
+        ]
+
+        for text, command in actions:
+            tk.Button(
+                buttons,
+                text=text,
+                command=command,
+                width=13
+            ).pack(side="left", padx=3)
+
+        self.status = tk.Label(
+            self.root,
+            text="Ready",
+            anchor="w"
+        )
+        self.status.pack(fill="x", padx=15, pady=5)
+
+    def open_folder(self):
+
+        folder = filedialog.askdirectory()
+
+        if folder:
+            self.current_folder = Path(folder)
+            self.path_label.config(text=str(folder))
+            self.refresh_files()
+
+    def refresh_files(self):
+
+        if not self.current_folder:
+            return
+
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+
+        pattern = self.search_var.get().strip() or "*"
+
+        files = []
+
+        try:
+            for path in self.current_folder.iterdir():
+
+                if not fnmatch.fnmatch(
+                    path.name.lower(), pattern.lower()
+                ):
+                    continue
+
+                try:
+                    stat = path.stat()
+
+                    files.append({
+                        "path": path,
+                        "name": path.name,
+                        "extension": (
+                            path.suffix.lower() if path.is_file()
+                            else "Folder"
+                        ),
+                        "size": stat.st_size if path.is_file() else 0,
+                        "modified": stat.st_mtime
+                    })
+
+                except OSError:
+                    continue
+
+        except OSError as error:
+            messagebox.showerror("Error", str(error))
+            return
+
+        sort_key = self.sort_var.get()
+
+        if sort_key == "Name":
+            files.sort(key=lambda x: x["name"].lower())
+
+        elif sort_key == "Size":
+            files.sort(key=lambda x: x["size"])
+
+        elif sort_key == "Date":
+            files.sort(key=lambda x: x["modified"], reverse=True)
+
+        elif sort_key == "Extension":
+            files.sort(key=lambda x: x["extension"])
+
+        from datetime import datetime
+
+        for file in files:
+            modified = datetime.fromtimestamp(
+                file["modified"]
+            ).strftime("%Y-%m-%d %H:%M")
+
+            self.tree.insert(
+                "",
+                "end",
+                iid=str(file["path"]),
+                values=(
+                    file["name"],
+                    file["extension"],
+                    file["size"],
+                    modified
+                )
+            )
+
+        self.status.config(
+            text=f"Items displayed: {len(files)}"
+        )
+
+    def selected_paths(self):
+
+        selected = self.tree.selection()
+
+        return [Path(item) for item in selected]
+
+    def organize_files(self):
+
+        if not self.current_folder:
+            return
+
+        if not messagebox.askyesno(
+            "Confirm Organization",
+            "Organize files in this folder?"
+        ):
+            return
+
+        moved = 0
+        skipped = 0
+
+        try:
+            for path in list(self.current_folder.iterdir()):
+
+                if not path.is_file():
+                    continue
+
+                category = None
+
+                for folder, extensions in CATEGORIES.items():
+                    if path.suffix.lower() in extensions:
+                        category = folder
+                        break
+
+                if category is None:
+                    continue
+
+                destination_folder = self.current_folder / category
+
+                destination_folder.mkdir(exist_ok=True)
+
+                destination = destination_folder / path.name
+
+                if destination.exists():
+                    skipped += 1
+                    continue
+
+                shutil.move(str(path), str(destination))
+                moved += 1
+
+            self.refresh_files()
+
+            messagebox.showinfo(
+                "Organization Complete",
+                f"Moved: {moved}\nSkipped: {skipped}"
+            )
+
+        except OSError as error:
+            messagebox.showerror("Error", str(error))
+
+    def create_folder(self):
+
+        if not self.current_folder:
+            return
+
+        from tkinter.simpledialog import askstring
+
+        name = askstring("Create Folder", "Enter folder name:")
+
+        if not name:
+            return
+
+        if Path(name).name != name or name in (".", ".."):
+            messagebox.showwarning(
+                "Invalid Name", "Enter a simple folder name."
+            )
+            return
+
+        destination = self.current_folder / name
+
+        try:
+            destination.mkdir(exist_ok=False)
+            self.refresh_files()
+
+        except FileExistsError:
+            messagebox.showerror(
+                "Error", "A folder with this name already exists."
+            )
+        except OSError as error:
+            messagebox.showerror("Error", str(error))
+
+    def rename_file(self):
+
+        selected = self.selected_paths()
+
+        if len(selected) != 1:
+            messagebox.showwarning(
+                "Selection", "Select exactly one item."
+            )
+            return
+
+        from tkinter.simpledialog import askstring
+
+        old_path = selected[0]
+
+        new_name = askstring(
+            "Rename",
+            "Enter new name:",
+            initialvalue=old_path.name
+        )
+
+        if not new_name or new_name == old_path.name:
+            return
+
+        if Path(new_name).name != new_name or new_name in (".", ".."):
+            messagebox.showwarning(
+                "Invalid Name", "Enter a simple file or folder name."
+            )
+            return
+
+        new_path = old_path.with_name(new_name)
+
+        if new_path.exists():
+            messagebox.showerror(
+                "Error", "An item with this name already exists."
+            )
+            return
+
+        try:
+            old_path.rename(new_path)
+            self.refresh_files()
+
+        except OSError as error:
+            messagebox.showerror("Error", str(error))
+
+    def copy_files(self):
+
+        selected = self.selected_paths()
+
+        if not selected:
+            return
+
+        destination = filedialog.askdirectory(
+            title="Choose Copy Destination"
+        )
+
+        if not destination:
+            return
+
+        destination = Path(destination)
+        copied = 0
+
+        try:
+            for source in selected:
+
+                target = destination / source.name
+
+                if target.exists():
+                    continue
+
+                if source.is_dir():
+                    shutil.copytree(source, target)
+                else:
+                    shutil.copy2(source, target)
+
+                copied += 1
+
+            self.refresh_files()
+
+            messagebox.showinfo(
+                "Copy Complete",
+                f"Copied {copied} item(s)."
+            )
+
+        except OSError as error:
+            messagebox.showerror("Copy Error", str(error))
+
+    def move_files(self):
+
+        selected = self.selected_paths()
+
+        if not selected:
+            return
+
+        destination = filedialog.askdirectory(
+            title="Choose Move Destination"
+        )
+
+        if not destination:
+            return
+
+        destination = Path(destination)
+
+        if not messagebox.askyesno(
+            "Confirm Move",
+            f"Move {len(selected)} selected item(s)?"
+        ):
+            return
+
+        moved = 0
+
+        try:
+            for source in selected:
+
+                target = destination / source.name
+
+                if target.exists():
+                    continue
+
+                if source == destination or source in destination.parents:
+                    continue
+
+                shutil.move(str(source), str(target))
+                moved += 1
+
+            self.refresh_files()
+
+            messagebox.showinfo(
+                "Move Complete",
+                f"Moved {moved} item(s)."
+            )
+
+        except OSError as error:
+            messagebox.showerror("Move Error", str(error))
+
+    def delete_files(self):
+
+        selected = self.selected_paths()
+
+        if not selected:
+            return
+
+        if not messagebox.askyesno(
+            "Confirm Delete",
+            f"Permanently delete {len(selected)} selected item(s)?"
+        ):
+            return
+
+        deleted = 0
+
+        try:
+            for path in selected:
+
+                if path.is_dir():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
+
+                deleted += 1
+
+            self.refresh_files()
+
+            messagebox.showinfo(
+                "Delete Complete",
+                f"Deleted {deleted} item(s)."
+            )
+
+        except OSError as error:
+            messagebox.showerror("Delete Error", str(error))
+
+
+if __name__ == "__main__":
+
+    root = tk.Tk()
+    app = FileManager(root)
+    root.mainloop()
